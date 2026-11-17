@@ -1,0 +1,13 @@
+# 残高専用の本番反映（2026-11-17）
+
+対象DB：couple-memory-map / ytwadqmzgwdqejbvmocc。
+
+利用者の最新指示によりDB全体バックアップの再確認を省略し、残高専用SQLだけをSupabase連携で適用済み。CLIのPostgreSQL直接接続が使えないため、CLIからのSQL実行ではない。
+
+確認済み：wallet_bank_balancesは空、RLS有効、匿名・authenticatedのRPC実行権限なし、service_roleの実行権限あり。wallet_transactions・wallet_budgets・wallet_settingsはSQL適用前後で内容ハッシュが一致。架空残高・実残高は保存していない。
+
+お財布側は残高カード・API・SQLのみを反映対象とする。旧ローカル実験のOAuth MCPや、その依存パッケージはコミット・デプロイ対象外。既存のapi/transactions.js・api/budget.jsは変更しない。
+
+公開MCPは呼び出し元を識別できないため、下流BANK_SYNC_TOKENだけでは第三者からの書込みを防げない。BANK_BALANCE_MODE / BANK_SYNC_MODEはdisabledを維持する。Auth0/OAuth/ログイン画面は追加しない。
+
+本番画面とAPIが空残高を取得できることをデプロイ後に検証する。入力データの承認方式について利用者へ確認中であり、未承認の方式で書込みを有効にしない。

@@ -136,6 +136,18 @@ input::-webkit-date-and-time-value {
   </div>
 </section>
 
+  <section aria-labelledby="bankTitle">
+    <h2 id="bankTitle">共有口座の残高</h2>
+    <div class="card" aria-live="polite">
+      <div class="label">V NEOBANK（共有口座）</div>
+      <div class="amount" id="bankBalance">未取得</div>
+      <div class="details" id="bankObserved">取得中...</div>
+      <p class="details" id="bankStatus" role="status"></p>
+      <div class="details">データ取得元：Money Forward ME</div>
+      <button class="secondary small" id="bankRefresh" type="button" style="margin-top:14px">表示を再取得</button>
+    </div>
+  </section>
+
   <h2 id="formTitle">支出・入金を追加</h2>
   <form id="form">
     <select id="type">
@@ -441,6 +453,34 @@ $("defaultBudgetSave").onclick = async () => {
     $("defaultBudgetSave").disabled = false;
   }
 };
+
+// Bank data is intentionally public. Sync credentials are never handled here.
+let bankBalance = null;
+let bankBusy = false;
+const bankDate = value => value ? value.replaceAll('-', '/') : '不明';
+async function loadBank() {
+  if (bankBusy) return;
+  bankBusy = true;
+  $('bankRefresh').disabled = true;
+  try {
+    const data = await request('/api/bank?mode=balance');
+    bankBalance = data.balance;
+    $('bankBalance').textContent = bankBalance ? yen(bankBalance.balance_yen) : '未取得';
+    $('bankObserved').textContent = bankBalance
+      ? 'ME照会日：' + bankDate(bankBalance.queried_on) + ' ／ 保存：' + new Date(bankBalance.synced_at).toLocaleString('ja-JP', {timeZone:'Asia/Tokyo'}) + '（日本時間）'
+      : '口座残高はまだ登録されていません';
+    const age = bankBalance?.queried_on ? Date.now() - Date.parse(bankBalance.queried_on + 'T00:00:00+09:00') : null;
+    $('bankStatus').textContent = bankBalance
+      ? ((age !== null && age > 48 * 3600000 ? '照会から日数が経過しています。' : '') + 'ME照会時の保存済み残高です。銀行側の更新日時は不明です。') : '';
+  } catch {
+    $('bankStatus').textContent='残高の取得に失敗しました。' + (bankBalance ? '前回表示した残高を保持しています。' : '残高は未取得です。');
+    if (!bankBalance) $('bankObserved').textContent='取得できませんでした';
+  } finally {
+    bankBusy=false; $('bankRefresh').disabled=false;
+  }
+}
+$('bankRefresh').onclick=()=>loadBank();
+loadBank();
 
 </script>
 </body>

@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.local-certs/
+*.key
+*.pem
+!.env.mcp.example
+.vercel
+.env*
+supabase/.temp/
+supabase/.branches/

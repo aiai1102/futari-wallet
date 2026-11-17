@@ -1,0 +1,9 @@
+.env*
+.git/
+node_modules/
+test/
+docs/
+mcp/
+experiments/
+supabase/
+scripts/
