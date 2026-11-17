@@ -40,19 +40,22 @@ test('duplicate-day skip is verified; bad readback/API failure are not successes
  await assert.rejects(()=>runUnattended({snapshot:snap(),policy,privateKey,token,now,fetchAPI:async url=>({ok:true,json:async()=>url===APPROVAL_AUDIENCE?{success:true,updated:true}:{account_name:NAME,balance:{balance_yen:999,queried_on:date}}})}),/READBACK_MISMATCH/);
  await assert.rejects(()=>runUnattended({snapshot:snap(),policy,privateKey,token,now,fetchAPI:async()=>({ok:false,status:503})}),/SIGNED_API_FAILED/);
 });
-test('PostgreSQL guard atomically permits one snapshot per day, retains old values, and leaves manual tables unchanged',async()=>{
+test('PostgreSQL guard accepts same-day changes, skips identical repeats and older days, and leaves manual tables unchanged',async()=>{
  const db=new PGlite();try{
   await db.exec("create role anon;create role authenticated;create role service_role;create table wallet_budgets(id int primary key,amount int);insert into wallet_budgets values(1,500);");
   await db.exec(readFileSync(new URL('../supabase/migrations/202611150002_wallet_bank_balance_only.sql',import.meta.url),'utf8'));
   const path=readdirSync(new URL('../supabase/migrations/',import.meta.url)).find(x=>x.endsWith('_wallet_balance_daily_guard.sql'));
   await db.exec(readFileSync(new URL('../supabase/migrations/'+path,import.meta.url),'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261117230659_wallet_balance_same_day_changes.sql',import.meta.url),'utf8'));
   async function save(amount,day){return (await db.query('select wallet_sync_bank_balance($1::jsonb) as r',[{account_name:NAME,institution_name:BANK,balance_yen:amount,queried_on:day}])).rows[0].r;}
   assert.equal((await save(12345,'2020-01-14')).updated,true);
   const initial=(await db.query('select balance_yen,synced_at from wallet_bank_balances')).rows[0];
   assert.equal((await save(12345,'2020-01-14')).updated,false);
-  assert.equal((await save(23456,'2020-01-14')).updated,false);
+  const duplicate=(await db.query('select balance_yen,synced_at from wallet_bank_balances')).rows[0];assert.deepEqual(duplicate,initial);
+  assert.equal((await save(23456,'2020-01-14')).updated,true);
+  const changed=(await db.query('select balance_yen,synced_at from wallet_bank_balances')).rows[0];assert.equal(Number(changed.balance_yen),23456);
   assert.equal((await save(0,'2020-01-13')).updated,false);
-  const retained=(await db.query('select balance_yen,synced_at from wallet_bank_balances')).rows[0];assert.deepEqual(retained,initial);
+  const retained=(await db.query('select balance_yen,synced_at from wallet_bank_balances')).rows[0];assert.deepEqual(retained,changed);
   assert.equal((await save(23456,'2020-01-15')).updated,true);
   assert.equal((await db.query('select count(*)::int as n from wallet_bank_balances')).rows[0].n,1);
   assert.equal((await db.query('select amount from wallet_budgets')).rows[0].amount,500);

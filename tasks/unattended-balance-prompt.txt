@@ -7,6 +7,8 @@ V NEOBANK共有口座の残高を、既存の非公開実行環境から自動�
 5. 非公開環境で次を実行する（秘密値は指示文には含まれない）。
 NODE_USE_ENV_PROXY=1 node --env-file=/workspace/private/futari-wallet-admin/admin.env /workspace/futari-wallet/scripts/sync-balance-unattended.js
 JSONはこのプロセスの標準入力に渡す。実行スクリプトは/private設定のstanding policy、対象口座、取得5分以内、日本時間の当日照会であることを検証してから、既存管理者署名方式で固定APIに送信し、参照APIで検証する。スクリプト以外の経路で保存しない。失敗時にポリシーを変更したり署名を自作して制限を回避しない。
-6. 保存できた場合はstatus=saved_verifiedを確認。same_or_older_day_skippedは同日・古い照会日の更新を行わなかった正常なスキップであり、新たに保存したとは報告しない。それ以外や非0終了を成功にしない。API失敗・参照検証失敗は保存状態が不明な可能性も報告し、無制限に再送しない。
+6. 保存できた場合はstatus=saved_verifiedを確認。same_or_older_day_skippedは同日同額・古い照会日の更新を行わなかった正常なスキップであり、新たに保存したとは報告しない。それ以外や非0終了を成功にしない。API失敗・参照検証失敗は保存状態が不明な可能性も報告し、無制限に再送しない。
 7. ME取得段階で失敗した場合、実行環境が使用可能なら署名や保存をせず、同じローカルスクリプトの --failure-code ME_FETCH_FAILED（ツール自体利用不可はME_UNAVAILABLE、候補不一致/複数はTARGET_NOT_UNIQUE、秘密設定不足はCREDENTIAL_UNAVAILABLE）で失敗記録だけを残す。実行環境が使えずローカルログも残せない場合は、ChatGPTでその事実を報告する。
 8. 日本語で、実行日時、対象口座識別結果、保存/スキップ/失敗、照会日、参照検証の成否、エラーコード、ME更新日時不明の制約を簡潔に報告する。スクリプトは /workspace/private/futari-wallet-admin/automation.jsonl と automation-state.json に秘密情報・実残高を含まない実行ログを残す。既存の予算・手入力履歴・設定は変更しない。
+
+同じ照会日でも金額が変わった場合は更新する。同日・同額の重複と古い照会日は保存しない。ME側更新日時は不明なため、同日内の銀行側データの新旧は判定できない。
