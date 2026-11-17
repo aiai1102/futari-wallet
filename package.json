@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/bank.test.js test/balance-approval.test.js",
+    "test": "node --test test/bank.test.js test/balance-approval.test.js test/unattended-balance.test.js",
     "dev": "node scripts/dev.js"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.16"
   }
 }
