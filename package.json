@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/bank.test.js",
+    "test": "node --test test/bank.test.js test/balance-approval.test.js",
     "dev": "node scripts/dev.js"
   }
 }

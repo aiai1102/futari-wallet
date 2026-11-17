@@ -1,7 +1,13 @@
-import {test,afterEach} from 'node:test';
+import {test,afterEach,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {validate,NAME,INSTITUTION} from '../lib/bank.js';
-import sync from '../api/bank-sync.js';
+import {generateKeyPairSync} from 'node:crypto';
+import {signApproval} from '../lib/balance-approval.js';
+import rawSync from '../api/bank-sync.js';
+const keyPair=generateKeyPairSync('ed25519');
+const privateKey=keyPair.privateKey.export({format:'pem',type:'pkcs8'});
+beforeEach(()=>{process.env.BANK_BALANCE_APPROVAL_PUBLIC_KEY=keyPair.publicKey.export({format:'der',type:'spki'}).toString('base64');});
+async function sync(req,res){return rawSync({...req,headers:{...req.headers,...signApproval(validate(req.body),privateKey)}},res);}
 import bank from '../api/bank.js';
 const originalFetch=global.fetch;
 const env={...process.env};
