@@ -67,4 +67,4 @@ SQLはPGliteの実PostgreSQLおよび本番で確認。開設月から前日ま�
 
 本番URL：https://futari-wallet-six.vercel.app
 
-デプロイ：dpl_tGb59mbyNFF9uQ7UkfDNXHD3PvYN。ソースコミット：d595b01。Gitの追跡ファイルだけから独立したリリースディレクトリを作成し、Vercelへ直接デプロイ。GitHubへのpushはこの作業では行っていない。稼働中のタスク指示文は tasks/unattended-bank-production-prompt.txt に記録。期間別の金額を含む確認結果と既存データ保全用スナップショットは非公開管理ディレクトリに保存。
+デプロイ：dpl_tGb59mbyNFF9uQ7UkfDNXHD3PvYN。ソースコミット：d595b01。Gitの追跡ファイルだけから独立したリリースディレクトリを作成し、Vercelへ直接デプロイ。GitHubへのpushはこの作業では行っていない（2026-11-30に後からGitHub mainへ反映済み）。稼働中のタスク指示文は tasks/unattended-bank-production-prompt.txt に記録。期間別の金額を含む確認結果と既存データ保全用スナップショットは非公開管理ディレクトリに保存。

@@ -26,4 +26,4 @@ npm run dev
 
 [明細の自動取得と予算反映](docs/automatic-statements.md)は2026-11-30に本番稼働しました。開設月の2026-10-01からの履歴を取り込み、既存の朝7時タスクで継続します。残高同期・月間予算・手動登録を維持します。
 
-共有アルバム側から開くための[担当者向け引き継ぎ](docs/album-integration-handoff.md)。GitHub mainは旧版のため、本番ソースの所在を最初に確認してください。
+共有アルバム側から開くための[担当者向け引き継ぎ](docs/album-integration-handoff.md)。2026-11-30に未反映だった8コミットをGitHub mainへ反映し、GitHub mainが本番ソース（d595b01）を含む最新版になりました。

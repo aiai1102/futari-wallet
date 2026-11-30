@@ -48,6 +48,8 @@ mode=balance-checkでは署名検証と残高テーブルの読取りだけを�
 
 ## GitHub 403
 
+**2026-11-30解決済み：** 別の権限を持つGit認証から、未反映コミットをGitHub mainへ反映した。以下は当時の記録。
+
 git pushはPermission denied、GitHub連携のblob作成はResource not accessible by integration（403）。リポジトリ利用者のadmin/push表示とは別に、連携アプリの資格情報が書込みを許可されていない。blob作成段階で拒否されるため、今回のエラーはブランチ保護だけでは説明できない。正確なアプリ設定・組織ポリシーの内訳は未確認。
 
 解決方法：
