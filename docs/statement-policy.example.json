@@ -1,0 +1,7 @@
+{
+  "enabled": false,
+  "account_name": "V NEOBANK（共有口座）",
+  "institution_name": "ドコモＳＭＴＢネット銀行",
+  "api_url": "https://futari-wallet-six.vercel.app/api/bank-sync",
+  "start_on": "YYYY-MM-DD"
+}

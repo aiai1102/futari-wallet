@@ -75,6 +75,12 @@ button:disabled { opacity: .5; }
 .item-name { font-size: 14px; font-weight: 600; }
 .date { color: #999; font-size: 12px; margin-top: 5px; }
 .item-price { font-size: 14px; white-space: nowrap; }
+.item-price.income { color: #16815d; }
+.item-price.expense { color: #b04b43; }
+.item-name { overflow-wrap: anywhere; }
+.notice { color: #99651b; line-height: 1.6; }
+.manual-panel { margin-top: 28px; }
+.manual-panel summary { cursor: pointer; font-size: 14px; }
 .small { font-size: 12px; padding: 8px 10px; }
 .hidden { display: none; }
 
@@ -108,6 +114,7 @@ input::-webkit-date-and-time-value {
     <div class="label">今月の残り予算</div>
     <div class="amount" id="balance">—</div>
     <div class="details" id="summary">読み込み中...</div>
+    <p class="details notice" id="ledgerStatus" role="status"></p>
     <button class="secondary small" id="budgetEdit"
       style="margin-top:14px">予算を変更</button>
   </div>
@@ -148,6 +155,9 @@ input::-webkit-date-and-time-value {
     </div>
   </section>
 
+  <details id="manualPanel" class="manual-panel">
+  <summary>手動で支出・入金を補完する</summary>
+  <p class="details">現金払いなど、自動取得されない取引を登録できます。</p>
   <h2 id="formTitle">支出・入金を追加</h2>
   <form id="form">
     <select id="type">
@@ -165,12 +175,15 @@ input::-webkit-date-and-time-value {
         id="cancelEdit">キャンセル</button>
     </div>
   </form>
+  </details>
 
   <h2>利用履歴</h2>
+  <p class="details">MEの振替を除く明細を表示します。本日分は翌朝以降に反映します。</p>
   <div class="history" id="history">読み込み中...</div>
 </main>
 
-<script>
+<script type="module">
+import {buildLedger} from "/lib/statement-ledger.js";
 const yen = n => n.toLocaleString("ja-JP") + "円";
 const $ = id => document.getElementById(id);
 
@@ -191,6 +204,10 @@ const today = () => {
 let history = [];
 let budget = 40000;
 let editingId = null;
+let statementData = {enabled:false,transactions:[],start_on:null};
+let statementError = false;
+let loadSequence = 0;
+const statementCache = new Map();
 
 $("month").value = today().slice(0, 7);
 $("spent_on").value = today();
@@ -210,40 +227,44 @@ async function request(url, options) {
 
 async function load() {
   const month = $("month").value;
-
-  try {
-    const [transactions, budgetData] =
-      await Promise.all([
-        request("/api/transactions"),
-        request("/api/budget?month=" +
-          encodeURIComponent(month))
-      ]);
-
-    history = transactions;
-    budget = budgetData.amount;
-    render();
-  } catch (e) {
-    alert("データを取得できませんでした");
+  const sequence = ++loadSequence;
+  const results = await Promise.allSettled([
+    request("/api/transactions"),
+    request("/api/budget?month=" + encodeURIComponent(month)),
+    request("/api/bank-statements?month=" + encodeURIComponent(month))
+  ]);
+  if(sequence !== loadSequence) return;
+  if(results[0].status !== 'fulfilled' || results[1].status !== 'fulfilled') {
+    alert("データを取得できませんでした"); return;
   }
+  history = results[0].value;
+  budget = results[1].value.amount;
+  statementError = results[2].status !== 'fulfilled';
+  if(!statementError) {
+    statementData = results[2].value;
+    statementCache.set(month,statementData);
+  } else statementData = statementCache.get(month) || null;
+  render();
 }
 
 function render() {
   const month = $("month").value;
-  const monthly = history.filter(x =>
-    x.spent_on.startsWith(month)
-  );
-
-  const spent = monthly
-    .filter(x => x.type === "expense")
-    .reduce((s, x) => s + x.price, 0);
-
-  const income = monthly
-    .filter(x => x.type === "income")
-    .reduce((s, x) => s + x.price, 0);
-
-  $("balance").textContent = yen(budget - spent);
-  $("summary").textContent =
-    `予算 ${yen(budget)} ・ 支出 ${yen(spent)} ・ 入金 ${yen(income)}`;
+  const ledger = buildLedger(history, statementData?.transactions || [], month, statementData?.start_on);
+  const monthly = ledger.rows;
+  const spent = ledger.spent;
+  const income = ledger.income;
+  $("balance").textContent = statementData ? yen(budget - spent) : "—";
+  $("summary").textContent = `予算 ${yen(budget)} ・ 支出 ${yen(spent)} ・ 入金 ${yen(income)}`;
+  const notices=[];
+  if(statementData?.enabled===false) notices.push('ME明細の自動取得はまだ開始していません。現在は手入力分で計算しています。');
+  if(statementError) notices.push(statementData ? 'ME明細を読み込めませんでした。前回取得した明細で計算しています。' : 'ME明細を読み込めないため、残り予算を確定できません。');
+  if(statementData?.enabled) {
+    if(statementData.missing_days?.length) notices.push(`ME明細に未取得日が${statementData.missing_days.length}日あります。表示額は取得済み分です。`);
+    const times=statementData.coverage_days.map(d=>Date.parse(d.retrieved_at)).filter(Number.isFinite);
+    if(times.length && Date.now()-Math.max(...times)>48*3600000) notices.push('ME明細の最終取得から日数が経過しています。');
+    if(ledger.pending) notices.push(`手入力と同日・同額のME明細${ledger.pending}件は重複候補のため計上保留です。手入力の日付・金額を確認してください。`);
+  }
+  $("ledgerStatus").textContent=notices.join(' ');
 
   const list = $("history");
   list.replaceChildren();
@@ -264,13 +285,15 @@ function render() {
 
     const date = document.createElement("div");
     date.className = "date";
-    date.textContent = x.spent_on;
+    date.textContent = x.spent_on + (x.source === 'manual' ? ' ・ 手入力' : ' ・ ME自動取得')
+      + (x.pending ? ' ・ 重複候補／計上保留' : '')
+      + (x.before_start ? ' ・ 自動計上開始前' : '');
 
     left.append(name, date);
 
     const right = document.createElement("div");
     const price = document.createElement("div");
-    price.className = "item-price";
+    price.className = "item-price " + x.type;
     price.textContent =
       (x.type === "income" ? "＋" : "−") +
       yen(x.price);
@@ -285,13 +308,15 @@ function render() {
     del.textContent = "削除";
     del.onclick = () => removeItem(x);
 
-    right.append(price, edit, del);
+    right.append(price);
+    if(x.source === "manual") right.append(edit, del);
     item.append(left, right);
     list.append(item);
   });
 }
 
 function startEdit(x) {
+  $("manualPanel").open = true;
   editingId = x.id;
   $("type").value = x.type;
   $("name").value = x.name;
@@ -479,7 +504,7 @@ async function loadBank() {
     bankBusy=false; $('bankRefresh').disabled=false;
   }
 }
-$('bankRefresh').onclick=()=>loadBank();
+$('bankRefresh').onclick=()=>Promise.all([loadBank(),load()]);
 loadBank();
 
 </script>
