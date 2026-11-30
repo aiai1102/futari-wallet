@@ -82,6 +82,11 @@ test('planner covers missing days and rolling correction period without introduc
  const r=await planStatements({policy,now,fetchAPI:async()=>({ok:true,json:async()=>({enabled:true,account_name:NAME,start_on:from,coverage_days:[],transactions:[]})})});assert.deepEqual(r.ranges,[{from,to}]);
  await assert.rejects(()=>planStatements({policy:{...policy,enabled:false},now}));
 });
+test('planner continues after the account history exceeds one year',async()=>{
+ const oldPolicy={...policy,start_on:'2025-01-01'};
+ const r=await planStatements({policy:oldPolicy,now:Date.parse('2026-11-30T01:00:00Z'),fetchAPI:async()=>({ok:true,json:async()=>({enabled:true,account_name:NAME,start_on:oldPolicy.start_on,coverage_days:[],transactions:[]})})});
+ assert.equal(r.ranges[0].from,'2025-01-01');assert.equal(r.ranges.at(-1).to,'2026-11-29');
+});
 test('real PostgreSQL snapshots replay safely, preserve duplicate multiplicity and revisions, reject stale/conflicting data and rollback whole failed periods',async()=>{
  const db=new PGlite();try{
   await db.exec('create role anon;create role authenticated;create role service_role bypassrls;create table wallet_transactions(id int primary key, price int);insert into wallet_transactions values(1,500);create table wallet_bank_balances(account_key text primary key,balance_yen bigint);insert into wallet_bank_balances values(\'v_neobank_shared\',777);');

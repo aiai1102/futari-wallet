@@ -19,7 +19,6 @@ export async function planStatements({policy,fetchAPI=fetch,now=Date.now()}){
   checkPolicy(policy);
   const to=new Date(Date.parse(jstDay(now)+'T00:00:00Z')-86400000).toISOString().slice(0,10);
   if(policy.start_on>to)return {ranges:[],through:to};
-  if(Date.parse(to)-Date.parse(policy.start_on)>366*86400000)throw Error('STATEMENT_HISTORY_TOO_LONG');
   const covered=new Set();let month=policy.start_on.slice(0,7);
   while(month<=to.slice(0,7)){
     const data=await readMonth(month,fetchAPI);
