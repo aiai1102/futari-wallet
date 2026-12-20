@@ -1,7 +1,9 @@
+import { previewResponse } from '../lib/preview-data.js';
 import {verifyApproval} from '../lib/balance-approval.js';
 import { authorized, validate, validateBalance, date, db, noStore } from '../lib/bank.js';
 import {validateStatements} from '../lib/statements.js';
 export default async function handler(req,res) {
+  if (previewResponse(req, res, 'sync')) return;
   noStore(res);
   if (req.method !== 'POST') {res.setHeader('Allow','POST'); return res.status(405).json({error:'Method not allowed'});}
   if (!authorized(req)) return res.status(401).json({error:'Unauthorized'});

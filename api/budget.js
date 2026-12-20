@@ -1,5 +1,7 @@
+import { previewResponse } from '../lib/preview-data.js';
 
 export default async function handler(req, res) {
+  if (previewResponse(req, res, 'budget')) return;
   if (!["GET", "PUT"].includes(req.method)) {
     return res.status(405).json({ error: "Method not allowed" });
   }

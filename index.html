@@ -34,12 +34,13 @@ h2 { font-size: 15px; margin: 30px 0 14px; }
   margin: 8px 0;
 }
 .details { color: #888; font-size: 13px; }
-input, select {
+input, select, textarea {
   width: 100%;
   padding: 14px;
   border: 1px solid #e5e5e5;
   border-radius: 10px;
   background: white;
+  font: inherit;
   font-size: 16px;
   margin-bottom: 10px;
 }
@@ -78,6 +79,16 @@ button:disabled { opacity: .5; }
 .item-price.income { color: #16815d; }
 .item-price.expense { color: #b04b43; }
 .item-name { overflow-wrap: anywhere; }
+.item > :first-child { min-width: 0; }
+.rename-button { margin-top: 6px; min-height: 44px; white-space: nowrap; }
+dialog { width: min(360px, calc(100% - 36px)); padding: 20px; border: 0; border-radius: 16px; color: #222; }
+dialog::backdrop { background: #0006; }
+dialog h2 { margin-top: 0; }
+#renameOriginal, .item-memo { overflow-wrap: anywhere; }
+.item-memo { margin-top: 5px; white-space: pre-wrap; }
+#renameMemo { resize: vertical; }
+[hidden] { display: none !important; }
+#renameReset { margin-top: 10px; }
 .notice { color: #99651b; line-height: 1.6; }
 .manual-panel { margin-top: 28px; }
 .manual-panel summary { cursor: pointer; font-size: 14px; }
@@ -108,6 +119,7 @@ input::-webkit-date-and-time-value {
 <main>
   <h1>ふたりのお財布</h1>
 
+  <p id="previewBanner" class="details notice hidden" role="status">検証版：架空の明細です。編集はこのブラウザで試せます。実際の残高・明細にはつながっていません。</p>
   <input type="month" id="month">
 
   <div class="card">
@@ -180,6 +192,41 @@ input::-webkit-date-and-time-value {
   <h2>利用履歴</h2>
   <p class="details">MEの振替を除く明細を表示します。本日分は翌朝以降に反映します。</p>
   <div class="history" id="history">読み込み中...</div>
+  <div id="statementEditAccount" class="hidden">
+    <p id="statementEditState" class="details" role="status"></p>
+    <button id="statementEditLogout" type="button" class="secondary small" hidden>明細の編集からログアウト</button>
+  </div>
+  <p id="renameStatus" class="details" role="status"></p>
+  <dialog id="renameDialog" aria-labelledby="renameTitle">
+    <h2 id="renameTitle">明細を編集</h2>
+    <p id="renameOriginal" class="details"></p>
+    <p id="renameScope" class="details"></p>
+    <form id="renameForm">
+      <label for="renameInput">表示名</label>
+      <input id="renameInput" maxlength="80">
+      <label for="renameMemo">メモ（任意）</label>
+      <textarea id="renameMemo" maxlength="300" rows="3"></textarea>
+      <div class="row">
+        <button id="renameSave" type="submit">保存</button>
+        <button id="renameCancel" type="button" class="secondary">キャンセル</button>
+      </div>
+      <button id="renameReset" type="button" class="secondary small">元の明細に戻す</button>
+      <p id="renameError" class="details notice" role="alert"></p>
+    </form>
+  </dialog>
+  <dialog id="statementLogin" aria-labelledby="statementLoginTitle">
+    <h2 id="statementLoginTitle">明細編集にログイン</h2>
+    <p class="details">思い出マップと同じユーザー名・パスワードを使います。</p>
+    <form id="statementLoginForm">
+      <label for="statementUsername">ユーザー名</label>
+      <input id="statementUsername" autocomplete="username" autocapitalize="none" maxlength="64" required>
+      <label for="statementPassword">パスワード</label>
+      <input id="statementPassword" type="password" autocomplete="current-password" maxlength="256" required>
+      <button id="statementLoginSubmit" type="submit" class="full">ログイン</button>
+    </form>
+    <button id="statementLoginCancel" type="button" class="secondary small" style="margin-top:10px">キャンセル</button>
+    <p id="statementLoginNotice" class="details notice" role="status"></p>
+  </dialog>
 </main>
 
 <script type="module">
@@ -208,6 +255,210 @@ let statementData = {enabled:false,transactions:[],start_on:null};
 let statementError = false;
 let loadSequence = 0;
 const statementCache = new Map();
+const demoPrefix = "futari-wallet:demo-statement-edit:v2:";
+let renameTarget = null;
+let demo = false;
+let sharedMonth = null;
+let sharedEdits = new Map();
+let loggedIn = false;
+let sharedEnabled = false;
+let sharedLoad = 0;
+let loginTarget = null;
+let loginFlow = 0;
+let openingEdit = false;
+
+function editFor(key) {
+  if (!key) return null;
+  if (!demo) return sharedMonth === $("month").value ? sharedEdits.get(key) ?? null : null;
+  try {
+    const value = JSON.parse(localStorage.getItem(demoPrefix + key) || 'null');
+    return value && typeof value.name === 'string' && typeof value.memo === 'string' ? value : null;
+  } catch { return null; }
+}
+
+function setSharedAccount(authenticated, message = '') {
+  loggedIn = authenticated;
+  $("statementEditLogout").hidden = !authenticated;
+  $("statementEditState").textContent = message;
+  $("statementEditAccount").classList.toggle("hidden", !authenticated && !message);
+}
+
+async function refreshSharedEdits() {
+  if (demo) return false;
+  const month = $("month").value;
+  const sequence = ++sharedLoad;
+  try {
+    const session = await request("/api/statement-edit-session");
+    if (sequence !== sharedLoad || month !== $("month").value) return false;
+    sharedEnabled = session.enabled !== false;
+    const payload = sharedEnabled && session.authenticated === true
+      ? await request("/api/statement-edits?month=" + encodeURIComponent(month))
+      : null;
+    if (sequence !== sharedLoad || month !== $("month").value) return false;
+    if (payload && !Array.isArray(payload.edits)) throw new Error('Invalid edits');
+    sharedEdits = new Map((payload?.edits ?? [])
+      .filter(x => x && typeof x.key === 'string' && typeof x.name === 'string' && typeof x.memo === 'string')
+      .map(x => [x.key,x]));
+    sharedMonth = payload ? month : null;
+    setSharedAccount(Boolean(payload), payload ? "表示名とメモはこのお財布の2人だけに共有されます。" : "");
+    render();
+    return Boolean(payload);
+  } catch (error) {
+    if (sequence !== sharedLoad || month !== $("month").value) return false;
+    sharedEnabled = true;
+    sharedEdits = new Map();
+    sharedMonth = null;
+    setSharedAccount(false, error.status === 401 ? "明細を編集するには再ログインしてください。" : "共有した編集内容を読み込めませんでした。");
+    render();
+    return false;
+  }
+}
+
+function showRename(x, month) {
+  if (month !== $("month").value) return;
+  const current = buildLedger([], statementData?.transactions || [], month, statementData?.start_on);
+  if (!current.rows.some(row => row.displayNameKey === x.displayNameKey)) return;
+  renameTarget = { key: x.displayNameKey, month };
+  const saved = editFor(x.displayNameKey);
+  $("renameOriginal").textContent = "元の明細：" + x.description;
+  $("renameScope").textContent = demo ? "サンプルの編集はこのブラウザのみです。" : "表示名とメモを2人で共有します。金額や元の明細は変わりません。";
+  $("renameInput").value = saved?.name || "";
+  $("renameInput").placeholder = "空欄なら元の明細を表示";
+  $("renameMemo").value = saved?.memo || "";
+  $("renameReset").hidden = !saved;
+  $("renameError").textContent = "";
+  $("renameDialog").showModal();
+  $("renameInput").focus();
+}
+
+function resetLogin() {
+  loginFlow++;
+  loginTarget = null;
+  $("statementUsername").value = "";
+  $("statementPassword").value = "";
+  $("statementLoginSubmit").disabled = false;
+  $("statementLoginCancel").disabled = false;
+  $("statementLoginNotice").textContent = "";
+}
+
+async function startRename(x) {
+  if (openingEdit || $("statementLogin").open || $("renameDialog").open) return;
+  const month = $("month").value;
+  if (demo) return showRename(x, month);
+  openingEdit = true;
+  $("renameStatus").textContent = "";
+  try {
+    if (await refreshSharedEdits()) {
+      showRename(x, month);
+      return;
+    }
+    if (month !== $("month").value || !sharedEnabled) return;
+    resetLogin();
+    loginTarget = { row: x, month };
+    $("statementLogin").showModal();
+    $("statementUsername").focus();
+  } finally { openingEdit = false; }
+}
+
+const jsonOptions = (method, body) => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body)
+});
+
+$("statementLoginForm").onsubmit = async e => {
+  e.preventDefault();
+  const flow = loginFlow;
+  $("statementLoginNotice").textContent = "";
+  for (const id of ["statementLoginSubmit","statementLoginCancel"]) $(id).disabled = true;
+  try {
+    const response = await request("/api/statement-edit-session",jsonOptions("POST",{
+      action:"login",username:$("statementUsername").value.trim(),password:$("statementPassword").value
+    }));
+    if (flow !== loginFlow) return;
+    if (response.authenticated !== true) throw new Error('Not authenticated');
+    const pending = loginTarget;
+    $("statementLogin").close();
+    if (await refreshSharedEdits() && pending) showRename(pending.row,pending.month);
+  } catch (error) {
+    if (flow !== loginFlow) return;
+    $("statementPassword").value = "";
+    $("statementLoginNotice").textContent = error.status === 401
+      ? "ログインできませんでした。ユーザー名とパスワードを確認してください。"
+      : "明細編集にログインできませんでした。時間をおいて再試行してください。";
+    $("statementPassword").focus();
+  } finally {
+    if (flow === loginFlow) for (const id of ["statementLoginSubmit","statementLoginCancel"]) $(id).disabled = false;
+  }
+};
+$("statementLoginCancel").onclick = () => $("statementLogin").close();
+$("statementLogin").oncancel = e => { if ($("statementLoginSubmit").disabled) e.preventDefault(); };
+$("statementLogin").onclose = resetLogin;
+
+$("statementEditLogout").onclick = async () => {
+  $("statementEditLogout").disabled = true;
+  try {
+    await request("/api/statement-edit-session",jsonOptions("POST",{action:"logout"}));
+    sharedLoad++;
+    sharedEdits = new Map();
+    sharedMonth = null;
+    setSharedAccount(false);
+    render();
+    $("renameStatus").textContent = "明細編集からログアウトしました。";
+  } catch { $("renameStatus").textContent = "ログアウトできませんでした。もう一度試してください。"; }
+  finally { $("statementEditLogout").disabled = false; }
+};
+
+async function saveStatementEdit(reset = false) {
+  if (!renameTarget || renameTarget.month !== $("month").value || $("renameSave").disabled) return;
+  const {key, month} = renameTarget;
+  const current = buildLedger([], statementData?.transactions || [], month, statementData?.start_on);
+  if (!current.rows.some(x => x.displayNameKey === key)) {
+    $("renameError").textContent = "明細が更新されました。一度閉じて、履歴を確認してください。";
+    return;
+  }
+  const name = $("renameInput").value.trim(), memo = $("renameMemo").value.trim();
+  if (!reset && (name.length > 80 || memo.length > 300)) {
+    $("renameError").textContent = "表示名は80文字、メモは300文字までです。";
+    return;
+  }
+  const remove = reset || (!name && !memo);
+  for(const id of ["renameSave","renameReset","renameCancel"]) $(id).disabled = true;
+  try {
+    if (demo) {
+      if (remove) localStorage.removeItem(demoPrefix + key);
+      else localStorage.setItem(demoPrefix + key, JSON.stringify({name,memo}));
+    } else {
+      await request("/api/statement-edits",jsonOptions(remove ? "DELETE" : "PUT",remove ? {key} : {key,name,memo}));
+    }
+    $("renameDialog").close();
+    renameTarget = null;
+    if (demo) render();
+    else if (!(await refreshSharedEdits())) {
+      $("renameStatus").textContent = "保存しました。表示を更新できないため、画面を開き直してください。";
+      return;
+    }
+    $("renameStatus").textContent = remove ? "元の明細に戻しました。" : demo ? "このブラウザにサンプルを保存しました。" : "明細を2人のお財布に保存しました。";
+  } catch (error) {
+    if (!demo && error.status === 401) {
+      sharedEdits = new Map(); sharedMonth = null; setSharedAccount(false); render();
+      $("renameError").textContent = "ログインの有効期限が切れました。一度閉じて、再ログインしてください。";
+    } else if (error.status === 409) {
+      $("renameError").textContent = "元の明細が変わったか、同じ内容の明細が複数あります。保存していません。";
+    } else $("renameError").textContent = "保存できませんでした。もう一度試してください。";
+  } finally {
+    for(const id of ["renameSave","renameReset","renameCancel"]) $(id).disabled = false;
+  }
+}
+
+$("renameForm").onsubmit = e => { e.preventDefault(); return saveStatementEdit(); };
+$("renameReset").onclick = () => saveStatementEdit(true);
+$("renameCancel").onclick = () => $("renameDialog").close();
+$("renameDialog").onclose = () => { renameTarget = null; $("renameInput").value = ""; $("renameMemo").value = ""; };
+$("renameDialog").oncancel = e => { if ($("renameSave").disabled) e.preventDefault(); };
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && loggedIn && !openingEdit && !$("renameDialog").open) void refreshSharedEdits();
+});
 
 $("month").value = today().slice(0, 7);
 $("spent_on").value = today();
@@ -219,7 +470,9 @@ async function request(url, options) {
   });
 
   if (!response.ok) {
-    throw new Error("通信に失敗しました");
+    const error = new Error("通信に失敗しました");
+    error.status = response.status;
+    throw error;
   }
 
   return response.json();
@@ -239,12 +492,18 @@ async function load() {
   }
   history = results[0].value;
   budget = results[1].value.amount;
+  demo = results[1].value.demo === true;
+  $('previewBanner').classList.toggle('hidden', !demo);
+  if (demo) {
+    for (const id of ['manualPanel','budgetEdit','defaultBudgetSection']) $(id).classList.add('hidden');
+  }
   statementError = results[2].status !== 'fulfilled';
   if(!statementError) {
     statementData = results[2].value;
     statementCache.set(month,statementData);
   } else statementData = statementCache.get(month) || null;
   render();
+  if (!demo) await refreshSharedEdits();
 }
 
 function render() {
@@ -281,7 +540,8 @@ function render() {
     const left = document.createElement("div");
     const name = document.createElement("div");
     name.className = "item-name";
-    name.textContent = x.name;
+    const saved = editFor(x.displayNameKey);
+    name.textContent = saved?.name || x.name;
 
     const date = document.createElement("div");
     date.className = "date";
@@ -290,6 +550,12 @@ function render() {
       + (x.before_start ? ' ・ 自動計上開始前' : '');
 
     left.append(name, date);
+    if (saved?.memo) {
+      const memo = document.createElement("div");
+      memo.className = "details item-memo";
+      memo.textContent = saved.memo;
+      left.append(memo);
+    }
 
     const right = document.createElement("div");
     const price = document.createElement("div");
@@ -310,6 +576,14 @@ function render() {
 
     right.append(price);
     if(x.source === "manual") right.append(edit, del);
+    else if (x.displayNameKey && (demo || sharedEnabled)) {
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.className = "secondary small rename-button";
+      rename.textContent = "明細を編集";
+      rename.onclick = () => startRename(x);
+      right.append(rename);
+    }
     item.append(left, right);
     list.append(item);
   });
@@ -423,6 +697,8 @@ $("budgetSave").onclick = async () => {
 };
 
 $("month").onchange = () => {
+  if($("renameDialog").open) $("renameDialog").close();
+  renameTarget = null;
   resetForm();
   $("budgetPanel").classList.add("hidden");
   load();
@@ -490,6 +766,12 @@ async function loadBank() {
   try {
     const data = await request('/api/bank?mode=balance');
     bankBalance = data.balance;
+    if (data.demo === true) {
+      $('bankBalance').textContent = yen(bankBalance.balance_yen);
+      $('bankObserved').textContent = 'サンプル残高';
+      $('bankStatus').textContent = '';
+      return;
+    }
     $('bankBalance').textContent = bankBalance ? yen(bankBalance.balance_yen) : '未取得';
     $('bankObserved').textContent = bankBalance
       ? 'ME照会日：' + bankDate(bankBalance.queried_on) + ' ／ 保存：' + new Date(bankBalance.synced_at).toLocaleString('ja-JP', {timeZone:'Asia/Tokyo'}) + '（日本時間）'

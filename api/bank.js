@@ -1,5 +1,7 @@
+import { previewResponse } from '../lib/preview-data.js';
 import { ACCOUNT, NAME, SOURCE, db, noStore } from '../lib/bank.js';
 export default async function handler(req,res) {
+  if (previewResponse(req, res, 'bank')) return;
   noStore(res);
   if (req.method !== 'GET') {res.setHeader('Allow','GET'); return res.status(405).json({error:'Method not allowed'});}
   try {
