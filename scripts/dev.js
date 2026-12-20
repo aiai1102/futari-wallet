@@ -5,7 +5,9 @@ import sync from '../api/bank-sync.js';
 import transactions from '../api/transactions.js';
 import budget from '../api/budget.js';
 import statements from '../api/bank-statements.js';
-const routes = {'/api/bank':bank,'/api/bank-sync':sync,'/api/transactions':transactions,'/api/budget':budget,'/api/bank-statements':statements};
+import statementEditSession from '../api/statement-edit-session.js';
+import statementEdits from '../api/statement-edits.js';
+const routes = {'/api/bank':bank,'/api/bank-sync':sync,'/api/transactions':transactions,'/api/budget':budget,'/api/bank-statements':statements,'/api/statement-edit-session':statementEditSession,'/api/statement-edits':statementEdits};
 http.createServer(async(req,res)=>{
  const url = new URL(req.url,'http://localhost'); req.query=Object.fromEntries(url.searchParams);
  res.status = n => {res.statusCode=n;return res;};res.json = value => {res.setHeader('Content-Type','application/json');res.end(JSON.stringify(value));};
