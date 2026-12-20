@@ -78,6 +78,13 @@ button:disabled { opacity: .5; }
 .item-price.income { color: #16815d; }
 .item-price.expense { color: #b04b43; }
 .item-name { overflow-wrap: anywhere; }
+.item > :first-child { min-width: 0; }
+.rename-button { margin-top: 6px; min-height: 44px; white-space: nowrap; }
+dialog { width: min(360px, calc(100% - 36px)); padding: 20px; border: 0; border-radius: 16px; color: #222; }
+dialog::backdrop { background: #0006; }
+dialog h2 { margin-top: 0; }
+#renameOriginal { overflow-wrap: anywhere; }
+#renameReset { margin-top: 10px; }
 .notice { color: #99651b; line-height: 1.6; }
 .manual-panel { margin-top: 28px; }
 .manual-panel summary { cursor: pointer; font-size: 14px; }
@@ -180,6 +187,22 @@ input::-webkit-date-and-time-value {
   <h2>利用履歴</h2>
   <p class="details">MEの振替を除く明細を表示します。本日分は翌朝以降に反映します。</p>
   <div class="history" id="history">読み込み中...</div>
+  <p id="renameStatus" class="details" role="status"></p>
+  <dialog id="renameDialog" aria-labelledby="renameTitle">
+    <h2 id="renameTitle">明細の表示名を編集</h2>
+    <p id="renameOriginal" class="details"></p>
+    <p class="details">この端末のブラウザだけに保存します。金額や元の明細は変わりません。</p>
+    <form id="renameForm">
+      <label for="renameInput">表示名</label>
+      <input id="renameInput" maxlength="100" required>
+      <div class="row">
+        <button type="submit">保存</button>
+        <button id="renameCancel" type="button" class="secondary">キャンセル</button>
+      </div>
+      <button id="renameReset" type="button" class="secondary small">元の表示名に戻す</button>
+      <p id="renameError" class="details notice" role="alert"></p>
+    </form>
+  </dialog>
 </main>
 
 <script type="module">
@@ -208,6 +231,56 @@ let statementData = {enabled:false,transactions:[],start_on:null};
 let statementError = false;
 let loadSequence = 0;
 const statementCache = new Map();
+const renamePrefix = "futari-wallet:statement-display-name:v1:";
+let renameTarget = null;
+
+function readDisplayName(key) {
+  if(!key) return null;
+  try { return localStorage.getItem(renamePrefix + key) || null; }
+  catch { return null; }
+}
+
+function startRename(x) {
+  renameTarget = { key: x.displayNameKey, original: x.description, month: $("month").value };
+  const saved = readDisplayName(x.displayNameKey);
+  $("renameOriginal").textContent = "元の明細：" + x.description;
+  $("renameInput").value = saved ?? x.description;
+  $("renameReset").hidden = !saved;
+  $("renameError").textContent = "";
+  $("renameDialog").showModal();
+  $("renameInput").focus();
+  $("renameInput").select();
+}
+
+function saveDisplayName(reset = false) {
+  if(!renameTarget || renameTarget.month !== $("month").value) return;
+  const { key, original } = renameTarget;
+  const current = buildLedger([], statementData?.transactions || [], renameTarget.month, statementData?.start_on);
+  if(!current.rows.some(x => x.displayNameKey === key)) {
+    $("renameError").textContent = "明細が更新されました。一度閉じて、履歴を確認してください。";
+    return;
+  }
+  const value = $("renameInput").value.trim();
+  if(!reset && value !== original && (!value || value.length > 100)) {
+    $("renameError").textContent = "表示名は1〜100文字で入力してください。";
+    return;
+  }
+  try {
+    if(reset || value === original) localStorage.removeItem(renamePrefix + key);
+    else localStorage.setItem(renamePrefix + key, value);
+  } catch {
+    $("renameError").textContent = "このブラウザに保存できませんでした。";
+    return;
+  }
+  $("renameDialog").close();
+  renameTarget = null;
+  render();
+  $("renameStatus").textContent = reset ? "元の表示名に戻しました。" : "表示名を保存しました。";
+}
+
+$("renameForm").onsubmit = e => { e.preventDefault(); saveDisplayName(); };
+$("renameReset").onclick = () => saveDisplayName(true);
+$("renameCancel").onclick = () => { renameTarget = null; $("renameDialog").close(); };
 
 $("month").value = today().slice(0, 7);
 $("spent_on").value = today();
@@ -281,7 +354,7 @@ function render() {
     const left = document.createElement("div");
     const name = document.createElement("div");
     name.className = "item-name";
-    name.textContent = x.name;
+    name.textContent = readDisplayName(x.displayNameKey) ?? x.name;
 
     const date = document.createElement("div");
     date.className = "date";
@@ -310,6 +383,14 @@ function render() {
 
     right.append(price);
     if(x.source === "manual") right.append(edit, del);
+    else if(x.displayNameKey) {
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.className = "secondary small rename-button";
+      rename.textContent = "名前を編集";
+      rename.onclick = () => startRename(x);
+      right.append(rename);
+    }
     item.append(left, right);
     list.append(item);
   });
@@ -423,6 +504,8 @@ $("budgetSave").onclick = async () => {
 };
 
 $("month").onchange = () => {
+  if($("renameDialog").open) $("renameDialog").close();
+  renameTarget = null;
   resetForm();
   $("budgetPanel").classList.add("hidden");
   load();
