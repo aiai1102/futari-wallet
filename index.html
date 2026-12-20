@@ -115,6 +115,7 @@ input::-webkit-date-and-time-value {
 <main>
   <h1>ふたりのお財布</h1>
 
+  <p id="previewBanner" class="details notice hidden" role="status">検証版：表示はサンプルです。実際の残高・明細にはつながっていません。</p>
   <input type="month" id="month">
 
   <div class="card">
@@ -312,6 +313,11 @@ async function load() {
   }
   history = results[0].value;
   budget = results[1].value.amount;
+  const preview = results[1].value.demo === true;
+  $('previewBanner').classList.toggle('hidden', !preview);
+  if (preview) {
+    for (const id of ['manualPanel','budgetEdit','defaultBudgetSection']) $(id).classList.add('hidden');
+  }
   statementError = results[2].status !== 'fulfilled';
   if(!statementError) {
     statementData = results[2].value;
@@ -573,6 +579,12 @@ async function loadBank() {
   try {
     const data = await request('/api/bank?mode=balance');
     bankBalance = data.balance;
+    if (data.demo === true) {
+      $('bankBalance').textContent = yen(bankBalance.balance_yen);
+      $('bankObserved').textContent = 'サンプル残高';
+      $('bankStatus').textContent = '';
+      return;
+    }
     $('bankBalance').textContent = bankBalance ? yen(bankBalance.balance_yen) : '未取得';
     $('bankObserved').textContent = bankBalance
       ? 'ME照会日：' + bankDate(bankBalance.queried_on) + ' ／ 保存：' + new Date(bankBalance.synced_at).toLocaleString('ja-JP', {timeZone:'Asia/Tokyo'}) + '（日本時間）'
